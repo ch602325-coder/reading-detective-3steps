@@ -7,6 +7,10 @@
   const rescueMethods = window.RESCUE_METHODS || {};
   const students = window.STUDENTS || [];
   const STORAGE_KEY = 'yc_reading_detective_portfolio_v2';
+  const SESSION_KEY = 'yc_reading_detective_session_v1';
+  const CLOUD_URL_KEY = 'yc_cloud_sync_url';
+  const IDB_NAME = 'yc_reading_detective_idb';
+  const IDB_STORE = 'kv';
   const TEACHER_PIN = '1234';
 
   const state = {
@@ -34,8 +38,54 @@
   ];
 
   // =========================================================================
-  // 本地學習歷程存取
+  // 雙重本機持久化（localStorage ＋ IndexedDB 自動鏡像備份）＋ 上次進度恢復
   // =========================================================================
+  let idbPromise = null;
+  function openIDB() {
+    if (!('indexedDB' in window)) return Promise.resolve(null);
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  function idbSet(key, val) {
+    openIDB().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(val, key);
+      } catch (e) {}
+    });
+  }
+
+  function idbGet(key) {
+    return openIDB().then((db) => {
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
   function loadPortfolio() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('yc_reading_detective_portfolio_v1');
@@ -46,13 +96,88 @@
     return {};
   }
 
+  function loadLastSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+
+  let saveFlashTimer = null;
+  function flashSaveBadge(msg = '💾 已自動存檔') {
+    const el = document.getElementById('saveBadge');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('saved-flash');
+    clearTimeout(saveFlashTimer);
+    saveFlashTimer = setTimeout(() => {
+      el.classList.remove('saved-flash');
+      el.textContent = '💾 已自動存檔';
+    }, 1600);
+  }
+
+  function saveSessionState() {
+    if (!state.currentUser || state.currentUser.isTeacher) return;
+    const p = currentPassage();
+    const sess = {
+      id: state.currentUser.id,
+      name: state.currentUser.name,
+      avatar: state.currentUser.avatar,
+      passageId: p ? p.id : 'y113',
+      step: state.step,
+      step3Tab: state.step3Tab,
+      savedAt: nowTimeStr()
+    };
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+      idbSet(SESSION_KEY, sess);
+    } catch (e) {}
+  }
+
+  function syncCloudIfConfigured(studentName, passageObj, rec, actionText) {
+    const url = (localStorage.getItem(CLOUD_URL_KEY) || '').trim();
+    if (!url || !studentName) return;
+    try {
+      fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          timestamp: nowTimeStr(),
+          student: studentName,
+          passageId: passageObj.id,
+          passageName: `${passageObj.yearLabel}_${passageObj.shortTitle}`,
+          action: actionText || 'update',
+          record: rec
+        })
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
   function savePortfolio() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.portfolio));
+      const serialized = JSON.stringify(state.portfolio);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      idbSet(STORAGE_KEY, state.portfolio);
+      saveSessionState();
+      flashSaveBadge('💾 已自動存檔 ✓');
     } catch (e) {
       console.warn('儲存學習歷程失敗', e);
     }
   }
+
+  // 關掉分頁或切換 App 前強制寫入，確保零遺失！
+  function flushAllSaves() {
+    if (state.currentUser && !state.currentUser.isTeacher) {
+      savePortfolio();
+    }
+  }
+  window.addEventListener('pagehide', flushAllSaves);
+  window.addEventListener('beforeunload', flushAllSaves);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAllSaves();
+  });
 
   function nowTimeStr() {
     const d = new Date();
@@ -134,6 +259,7 @@
     });
     if (prof.timeline.length > 200) prof.timeline.length = 200;
     savePortfolio();
+    syncCloudIfConfigured(state.currentUser.name, p, rec, actionText);
   }
 
   // DOM 參照
@@ -461,10 +587,43 @@
   // =========================================================================
   // 登入選名字 ➔ 挑選個人頭貼 ICON
   // =========================================================================
+  const resumeBanner = document.getElementById('resumeBanner');
+  const btnResumeSession = document.getElementById('btnResumeSession');
+  const resumeAvatar = document.getElementById('resumeAvatar');
+  const resumeTitle = document.getElementById('resumeTitle');
+  const resumeMeta = document.getElementById('resumeMeta');
+
+  function renderResumeBanner() {
+    const sess = loadLastSession();
+    if (!sess || !sess.name) {
+      resumeBanner.hidden = true;
+      return;
+    }
+    const prof = state.portfolio[sess.name];
+    const pObj = passages.find((x) => x.id === sess.passageId && !x.isDemo) || passages.find((x) => !x.isDemo);
+    const av = (prof && prof.avatar) ? prof.avatar : (sess.avatar || '🐱');
+    const stepNameMap = { 1: '步驟 1（猜一猜）', 2: '步驟 2（邊讀邊想）', 3: '步驟 3（六何法與答題）' };
+
+    resumeAvatar.textContent = av;
+    resumeTitle.textContent = `歡迎回來，${sess.name}！繼續上次進度 ➔`;
+    resumeMeta.textContent = `上次停在：${pObj ? pObj.yearLabel + ' ' + pObj.shortTitle : ''}・${stepNameMap[sess.step] || '步驟 1'}（${sess.savedAt || ''}）`;
+    resumeBanner.hidden = false;
+
+    btnResumeSession.onclick = () => {
+      const targetIdx = pObj ? passages.indexOf(pObj) : 1;
+      loginAs(
+        { id: sess.id || ('stu_' + sess.name), name: sess.name, avatar: av, isTeacher: false },
+        false,
+        { passageIdx: targetIdx, step: sess.step || 1, step3Tab: sess.step3Tab || '6w' }
+      );
+    };
+  }
+
   function showLoginNameStep() {
     loginStepName.hidden = false;
     loginStepAvatar.hidden = true;
     loginStepTeacherPin.hidden = true;
+    renderResumeBanner();
     renderLoginPicker();
   }
 
@@ -552,7 +711,7 @@
     loginAs(pendingStudent);
   });
 
-  function loginAs(userObj, jumpToDemo = false) {
+  function loginAs(userObj, jumpToDemo = false, restorePos = null) {
     state.currentUser = userObj;
     currentUserAvatar.textContent = userObj.avatar;
     currentUserName.textContent = userObj.isTeacher ? '教師模式' : userObj.name;
@@ -568,20 +727,37 @@
 
     if (jumpToDemo) {
       state.passageIdx = 0;
-    } else if (!userObj.isTeacher && passages[state.passageIdx] && passages[state.passageIdx].isDemo) {
-      // 學生端不出現教師示範範文，直接進入第一篇正式篩選測驗（113年）
-      const firstReal = passages.findIndex((p) => !p.isDemo);
-      state.passageIdx = firstReal >= 0 ? firstReal : 0;
+      state.step = 1;
+      state.step3Tab = '6w';
+    } else if (restorePos) {
+      state.passageIdx = restorePos.passageIdx;
+      state.step = restorePos.step || 1;
+      state.step3Tab = restorePos.step3Tab || '6w';
+    } else {
+      // 若該學生之前有未完成的最後進度，自動接續；否則從第一篇正式測驗開始
+      const lastSess = loadLastSession();
+      if (!userObj.isTeacher && lastSess && lastSess.name === userObj.name) {
+        const idx = passages.findIndex((p) => p.id === lastSess.passageId && !p.isDemo);
+        state.passageIdx = idx >= 0 ? idx : passages.findIndex((p) => !p.isDemo);
+        state.step = lastSess.step || 1;
+        state.step3Tab = lastSess.step3Tab || '6w';
+      } else {
+        const firstReal = passages.findIndex((p) => !p.isDemo);
+        state.passageIdx = firstReal >= 0 ? firstReal : 0;
+        state.step = 1;
+        state.step3Tab = '6w';
+      }
     }
 
-    state.step = 1;
-    state.step3Tab = '6w';
     state.revealedParas = 1;
     state.activeEvidence = [];
     if (!userObj.isTeacher) {
       const prof = ensureStudentProfile(userObj.name, userObj.avatar);
       prof.avatar = userObj.avatar;
-      logEvent(`選擇頭貼 ${userObj.avatar} 進入平台`);
+      // 檢查步驟一門檻，若尚未完成則回到步驟一
+      if (state.step > 1 && !isStep1Complete()) state.step = 1;
+      saveSessionState();
+      logEvent(restorePos ? `從上次進度繼續（步驟${state.step}）` : `選擇頭貼 ${userObj.avatar} 進入平台`);
     }
     renderAll();
   }
@@ -693,6 +869,7 @@
     else if (stepNum === 2) renderStage2();
     else if (stepNum === 3) renderStage3();
 
+    saveSessionState();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1103,6 +1280,7 @@
       renderQuizQuestions();
       updateQuizBadge();
     }
+    saveSessionState();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1940,8 +2118,14 @@
   document.getElementById('btnClearLogs').addEventListener('click', () => {
     if (confirm('確定要清空本機所有學習歷程紀錄嗎？')) {
       state.portfolio = {};
-      savePortfolio();
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(SESSION_KEY);
+      } catch (e) {}
+      idbSet(STORAGE_KEY, {});
+      idbSet(SESSION_KEY, null);
       renderPortfolioModal();
+      renderResumeBanner();
       renderPassageSelect();
     }
   });
@@ -2057,8 +2241,45 @@
     setStep(state.step);
   }
 
+  document.getElementById('btnCloudSyncConfig').addEventListener('click', () => {
+    teacherDropdown.hidden = true;
+    const cur = localStorage.getItem(CLOUD_URL_KEY) || '';
+    const val = prompt(
+      '【選填】若想將多台平板的學習紀錄即時同步到 Google 試算表，請貼上您的 Google Apps Script 網頁應用程式網址（留空按確定即可關閉；未設定時本機仍會以 localStorage + IndexedDB 雙重自動永久保存）：',
+      cur
+    );
+    if (val === null) return;
+    if (val.trim()) {
+      localStorage.setItem(CLOUD_URL_KEY, val.trim());
+      alert('已啟用跨裝置雲端同步！學生每次作答都會自動傳一份到您的雲端試算表。');
+    } else {
+      localStorage.removeItem(CLOUD_URL_KEY);
+      alert('已關閉雲端同步，維持本機雙重自動保存。');
+    }
+  });
+
+  // 初始化時：若 localStorage 被清掉，自動從 IndexedDB 備份復原！
   applyFontSize();
   renderRescueMethod('word');
-  renderLoginPicker();
+  showLoginNameStep();
   renderAll();
+
+  if (Object.keys(state.portfolio).length === 0) {
+    idbGet(STORAGE_KEY).then((backup) => {
+      if (backup && Object.keys(backup).length > 0) {
+        state.portfolio = backup;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(backup)); } catch (e) {}
+        renderResumeBanner();
+        renderLoginPicker();
+      }
+    });
+  }
+  if (!loadLastSession()) {
+    idbGet(SESSION_KEY).then((sess) => {
+      if (sess && sess.name) {
+        try { localStorage.setItem(SESSION_KEY, JSON.stringify(sess)); } catch (e) {}
+        renderResumeBanner();
+      }
+    });
+  }
 })();

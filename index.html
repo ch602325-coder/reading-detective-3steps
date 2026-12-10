@@ -18,7 +18,18 @@
         <div class="login-head">
           <div class="login-icon">🔍</div>
           <h2 id="loginTitle" class="bpmf">請選擇你的名字</h2>
-          <p class="bpmf login-sub">選好名字和頭貼後，就能開始閱讀闖關並紀錄學習歷程！</p>
+          <p class="bpmf login-sub">所有預測、語音內容與答題紀錄都會自動永久存檔，關掉網頁再回來也不會不見！</p>
+        </div>
+
+        <!-- 關掉網頁重開後的「一鍵繼續上次進度」快捷卡（有上次紀錄才顯示） -->
+        <div class="resume-banner" id="resumeBanner" hidden>
+          <button type="button" class="resume-btn" id="btnResumeSession">
+            <span class="resume-avatar" id="resumeAvatar">🐱</span>
+            <div class="resume-text">
+              <strong class="bpmf" id="resumeTitle">歡迎回來！繼續上次進度 ➔</strong>
+              <span id="resumeMeta"></span>
+            </div>
+          </button>
         </div>
 
         <div class="student-grid" id="studentPickerGrid"></div>
@@ -83,6 +94,8 @@
       </div>
 
       <div class="top-right">
+        <span class="save-badge" id="saveBadge" title="所有作答與學習歷程皆已自動保存於本機，關掉網頁重開依然保留">💾 已自動存檔</span>
+
         <button type="button" class="pill-user" id="btnSwitchUser" title="切換學生或教師">
           <span id="currentUserAvatar">👤</span>
           <span id="currentUserName" class="bpmf">選名字</span>
@@ -111,6 +124,7 @@
               <button type="button" class="td-mini-btn" id="btnFontInc">大</button>
             </div>
             <button type="button" class="td-item" id="btnAiKeyConfig">🤖 設定進階 AI 引導（選填）</button>
+            <button type="button" class="td-item" id="btnCloudSyncConfig">☁️ 設定跨裝置雲端同步（選填）</button>
             <button type="button" class="td-item" id="btnShowDemoGuide" hidden>🎓 顯示／隱藏教師示範小抄</button>
           </div>
         </div>
