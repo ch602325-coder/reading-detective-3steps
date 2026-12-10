@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>漢字小偵探｜閱讀三步驟互動教學</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bpmf+Iansui&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="zhuyin-on">
+  <!-- 1. 學生選擇名字 ➔ 挑選頭貼 ICON 登入畫面 -->
+  <div class="login-overlay" id="loginOverlay" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="login-card">
+      <!-- 步驟 A：選名字 -->
+      <div id="loginStepName">
+        <div class="login-head">
+          <div class="login-icon">🔍</div>
+          <h2 id="loginTitle" class="bpmf">請選擇你的名字</h2>
+          <p class="bpmf login-sub">選好名字和頭貼後，就能開始閱讀闖關並紀錄學習歷程！</p>
+        </div>
+
+        <div class="student-grid" id="studentPickerGrid"></div>
+
+        <div class="login-footer-tools">
+          <div class="inline-btns">
+            <button type="button" class="teacher-enter-btn" id="btnEnterTeacher">
+              👩‍🏫 教師專用入口（示範與後台）
+            </button>
+            <button type="button" class="qr-enter-btn" id="btnOpenQRLogin">
+              📱 投影 QR Code
+            </button>
+          </div>
+          <div class="custom-student-row">
+            <input type="text" id="customStudentName" placeholder="其他學生姓名..." />
+            <button type="button" class="btn-secondary-sm" id="btnEnterCustom">下一步</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 步驟 C：教師密碼驗證（防止學生誤闖教師後台） -->
+      <div id="loginStepTeacherPin" hidden>
+        <div class="login-head">
+          <div class="login-icon">👩‍🏫</div>
+          <h2>教師專用入口驗證</h2>
+          <p class="login-sub">請輸入教師密碼以開啟示範模式與學生學習歷程後台</p>
+        </div>
+        <div class="pin-form-box">
+          <input type="password" id="teacherPinInput" inputmode="numeric" maxlength="10" placeholder="請輸入教師密碼..." />
+          <div class="pin-err" id="teacherPinErr" hidden>密碼不正確，請再試一次！</div>
+        </div>
+        <div class="avatar-actions">
+          <button type="button" class="btn-secondary" id="btnPinBack">← 返回學生選單</button>
+          <button type="button" class="btn-primary" id="btnPinConfirm">進入教師模式 ➔</button>
+        </div>
+      </div>
+
+      <!-- 步驟 B：挑選自己喜歡的頭貼 ICON -->
+      <div id="loginStepAvatar" hidden>
+        <div class="login-head">
+          <div class="avatar-preview-big" id="avatarPreviewBig">🐱</div>
+          <h2 id="avatarTitle" class="bpmf">選一個你喜歡的頭貼吧！</h2>
+          <p class="bpmf login-sub">點下面你最喜歡的圖案當作今天的偵探頭貼：</p>
+        </div>
+
+        <div class="avatar-grid" id="avatarPickerGrid"></div>
+
+        <div class="avatar-actions">
+          <button type="button" class="btn-secondary bpmf" id="btnBackToNames">← 重選名字</button>
+          <button type="button" class="btn-primary bpmf" id="btnConfirmAvatar">✅ 選好了！開始任務 ➔</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 極簡單行頂部列（不佔空間，教師設定收進齒輪選單） -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="top-left">
+        <span class="brand-logo bpmf">🔍 漢字小偵探</span>
+        <select id="passageSelect" class="passage-select bpmf" aria-label="選擇文章"></select>
+      </div>
+
+      <div class="top-right">
+        <button type="button" class="pill-user" id="btnSwitchUser" title="切換學生或教師">
+          <span id="currentUserAvatar">👤</span>
+          <span id="currentUserName" class="bpmf">選名字</span>
+        </button>
+
+        <button type="button" class="pill-rescue bpmf" id="btnOpenRescue">
+          🆘 卡關了
+        </button>
+
+        <!-- 教師工具收合選單（學生端完全隱藏！僅教師模式可見） -->
+        <div class="teacher-menu-wrap" id="teacherMenuWrap" hidden>
+          <button type="button" class="pill-qr" id="btnOpenQRTop" title="投影學生掃碼 QR Code">
+            📱 QR Code
+          </button>
+          <button type="button" class="pill-gear" id="btnTeacherMenu" aria-expanded="false" title="教師工具與後台">
+            ⚙️ 教師後台
+          </button>
+          <div class="teacher-dropdown" id="teacherDropdown" hidden>
+            <button type="button" class="td-item" id="btnOpenPortfolio">📊 查看／匯出學生學習歷程</button>
+            <button type="button" class="td-item" id="btnOpenQRMenu">📱 投影學生掃碼 QR Code</button>
+            <button type="button" class="td-item" id="btnToggleZhuyin">🔤 注音字體：已開啟</button>
+            <div class="td-font-row">
+              <span>🔠 文章字體：</span>
+              <button type="button" class="td-mini-btn" id="btnFontDec">小</button>
+              <span id="fontLabel">標準</span>
+              <button type="button" class="td-mini-btn" id="btnFontInc">大</button>
+            </div>
+            <button type="button" class="td-item" id="btnAiKeyConfig">🤖 設定進階 AI 引導（選填）</button>
+            <button type="button" class="td-item" id="btnShowDemoGuide" hidden>🎓 顯示／隱藏教師示範小抄</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3. 主舞台（清爽聚焦單欄） -->
+  <main class="container">
+    <!-- 教師示範操作小抄（僅示範篇可顯示，預設精簡） -->
+    <section class="demo-guide-box" id="demoGuideBox" hidden>
+      <div class="demo-guide-head">
+        <strong>🎓 教師示範操作小抄（帶全班 5 分鐘學會操作）</strong>
+        <button type="button" class="td-mini-btn" id="btnCloseDemoGuide">收起來</button>
+      </div>
+      <ol class="demo-guide-steps">
+        <li>請學生點右上角名字膠囊選自己的名字。</li>
+        <li><b>步驟 1</b>：看標題猜內容，點 <b>🎤 說說看</b> 示範語音輸入。</li>
+        <li><b>步驟 2</b>：點紫色詞<b>「氣喘吁吁」</b>示範六步驟拆解，再按「邏輯詞／代名詞」與 <b>🆘 卡關了</b>。</li>
+        <li><b>步驟 3</b>：先用 <b>🎤 說</b> 填一兩格六何法，再到「答題」按 <b>📌 找證據</b> 看文章亮綠光！</li>
+      </ol>
+    </section>
+
+    <!-- 極簡三步驟膠囊條 -->
+    <nav class="step-nav" aria-label="閱讀三步驟">
+      <button type="button" class="step-pill active bpmf" data-step="1">
+        <span class="sp-num">1</span> 閱讀前：猜一猜
+      </button>
+      <span class="step-arrow">➔</span>
+      <button type="button" class="step-pill bpmf" data-step="2">
+        <span class="sp-num">2</span> 閱讀時：邊讀邊想
+      </button>
+      <span class="step-arrow">➔</span>
+      <button type="button" class="step-pill bpmf" data-step="3">
+        <span class="sp-num">3</span> 閱讀後：整理與答題
+      </button>
+    </nav>
+
+    <!-- ================= 步驟一：閱讀前（先猜一猜） ================= -->
+    <section class="stage-panel active" id="stage1">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h2 class="bpmf">步驟 1｜閱讀前：先猜一猜</h2>
+            <p class="sub-hint bpmf" id="s1GuideDesc"></p>
+          </div>
+          <button type="button" class="btn-tts bpmf" id="btnSpeakClue">🔊 聽線索</button>
+        </div>
+
+        <div class="clue-box" id="s1ClueBox"></div>
+
+        <div class="predict-form">
+          <div class="input-group">
+            <label for="predictWho" class="bpmf">👤 我猜主角是誰？</label>
+            <div class="voice-input-row">
+              <input type="text" id="predictWho" class="bpmf" placeholder="按右邊麥克風用說的，或直接輸入..." />
+              <button type="button" class="btn-mic bpmf" data-mic-target="predictWho" data-mic-label="預測主角">
+                🎤 說說看
+              </button>
+            </div>
+            <div class="quick-chips" id="whoChips"></div>
+          </div>
+
+          <div class="input-group">
+            <label for="predictWhat" class="bpmf">❓ 我猜可能發生什麼事？</label>
+            <div class="voice-input-row">
+              <input type="text" id="predictWhat" class="bpmf" placeholder="按右邊麥克風用說的，或直接輸入..." />
+              <button type="button" class="btn-mic bpmf" data-mic-target="predictWhat" data-mic-label="預測內容">
+                🎤 說說看
+              </button>
+            </div>
+            <div class="quick-chips" id="whatChips"></div>
+          </div>
+        </div>
+
+        <div class="step1-warn bpmf" id="step1Warn" hidden></div>
+
+        <div class="action-bar right-only">
+          <button type="button" class="btn-primary bpmf" id="btnGoStep2">
+            記下來了！開始讀文章 ➔
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 步驟二：閱讀時（邊讀邊想） ================= -->
+    <section class="stage-panel" id="stage2">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h2 class="bpmf" id="s2ArticleTitle">步驟 2｜閱讀時：邊讀邊想</h2>
+            <p class="sub-hint bpmf">點擊文章裡的紫色詞可以「圈拆看猜代驗」；遇到不會的隨時按右上角「🆘 卡關了」。</p>
+          </div>
+          <div class="inline-btns">
+            <button type="button" class="btn-tts bpmf" id="btnSpeakAll">🔊 朗讀</button>
+            <button type="button" class="btn-tts-stop" id="btnStopSpeak" hidden>⏹ 停止</button>
+          </div>
+        </div>
+
+        <!-- 精簡工具列（新增「🖍️ 圈不會的字詞句」自主覺察模式！） -->
+        <div class="mini-toolbar">
+          <button type="button" class="tool-chip tool-circle bpmf" id="toggleCircleMode" aria-pressed="false">🖍️ 圈不會的字詞句</button>
+          <button type="button" class="tool-chip active bpmf" id="toggleVocab" aria-pressed="true">🟣 難詞提示</button>
+          <button type="button" class="tool-chip bpmf" id="toggleLogic" aria-pressed="false">🟡 邏輯詞</button>
+          <button type="button" class="tool-chip bpmf" id="togglePronoun" aria-pressed="false">🔵 代名詞</button>
+          <button type="button" class="tool-chip bpmf" id="toggleStepRead" aria-pressed="false">📖 逐段看</button>
+        </div>
+
+        <!-- 互動提示條（開啟圈不會模式、點邏輯詞／代名詞才出現） -->
+        <div class="live-banner bpmf" id="liveBanner" hidden>
+          <span id="liveBannerText"></span>
+          <button type="button" class="live-banner-close" id="btnCloseBanner" aria-label="關閉提示">✕</button>
+        </div>
+
+        <!-- 清爽大字文章紙 -->
+        <article class="article-body" id="articlePaper"></article>
+
+        <!-- 學生自己圈出的卡關問題袋（有圈過才顯示，不占空間！） -->
+        <section class="question-bag" id="questionBag" hidden>
+          <div class="qb-head">
+            <strong class="bpmf" id="qbTitle">🎒 我的卡關問題袋</strong>
+            <span class="qb-sub">點任一筆可以繼續請 AI 引導或標記「問完老師懂了」</span>
+          </div>
+          <div class="qb-list" id="questionBagList"></div>
+        </section>
+
+        <div class="action-bar">
+          <button type="button" class="btn-secondary bpmf" id="btnBackStep1">← 回上一步</button>
+          <button type="button" class="btn-primary bpmf" id="btnGoStep3">
+            讀完了！用六何法整理與答題 ➔
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 步驟三：閱讀後（分成 A 六何法 / B 答題 兩小頁） ================= -->
+    <section class="stage-panel" id="stage3">
+      <!-- 步驟三子分頁（一次只做一件事，畫面超輕盈！） -->
+      <div class="subtab-bar">
+        <button type="button" class="subtab-btn active bpmf" id="subTab6W">📝 任務 A：六何法整理（用語音說！）</button>
+        <button type="button" class="subtab-btn bpmf" id="subTabQuiz">🏆 任務 B：找證據答題（3 題）</button>
+      </div>
+
+      <!-- 3A：六何法語音填寫（左邊看文章 ＋ 右邊寫完 6 格才解鎖參考解答！） -->
+      <div class="card" id="panel6W">
+        <div class="card-head-row">
+          <div>
+            <h2 class="bpmf">📝 用「六何法」整理文章重點</h2>
+            <p class="sub-hint bpmf">可以一邊看左邊的文章，一邊按「🎤 說」填完 6 格，全部完成就能對答案喔！</p>
+          </div>
+          <div class="quiz-score-pill" id="sixWProgressBadge">已完成 0 / 6 格</div>
+        </div>
+
+        <div class="sixw-split">
+          <div class="quiz-article-box">
+            <div class="qa-head">
+              <span class="bpmf">📄 文章對照區（邊看文章邊寫六何法）</span>
+              <button type="button" class="btn-tts-sm" id="btnSpeak6WArticle">🔊 朗讀</button>
+            </div>
+            <div class="qa-body bpmf" id="sixWArticleBox"></div>
+          </div>
+
+          <div class="sixw-right-col">
+            <div class="sixw-stack" id="sixWGrid"></div>
+
+            <div class="step1-warn bpmf" id="sixWWarn" hidden></div>
+            <div class="sixw-unlock-row">
+              <button type="button" class="btn-primary locked-btn bpmf" id="btnCheck6W">
+                🔒 請先完成 6 格六何法，再看參考解答
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 簡潔預測回顧條 -->
+        <div class="pred-review-bar">
+          <div class="bpmf" id="savedPredictSummary"></div>
+          <div class="pr-buttons" id="prButtons">
+            <button type="button" class="pr-btn bpmf" data-val="close">🎯 猜得很接近</button>
+            <button type="button" class="pr-btn bpmf" data-val="part">🧩 猜中一部分</button>
+            <button type="button" class="pr-btn bpmf" data-val="diff">✨ 修正成功！</button>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button type="button" class="btn-secondary bpmf" id="btnBackStep2">← 回去看文章</button>
+          <button type="button" class="btn-primary bpmf" id="btnGoQuiz">
+            整理好了！去挑戰 3 題小偵探測驗 ➔
+          </button>
+        </div>
+      </div>
+
+      <!-- 3B：官方篩選測驗找證據答題（3 題全部答完才交卷看對錯！） -->
+      <div class="card" id="panelQuiz" hidden>
+        <div class="card-head-row">
+          <div>
+            <h2 class="bpmf" id="quizSectionTitle">🏆 小偵探找證據挑戰</h2>
+            <p class="sub-hint bpmf" id="quizSubHint">請先完成全部 3 題，再按下方「交卷對答案」看看答對幾題！</p>
+          </div>
+          <div class="quiz-score-pill" id="quizScoreBadge">已選 0 / 3 題</div>
+        </div>
+
+        <div class="quiz-split">
+          <div class="quiz-article-box">
+            <div class="qa-head">
+              <span class="bpmf" id="quizArticleHint">📄 原文對照區（先回文章找線索再選答）</span>
+              <button type="button" class="btn-tts-sm" id="btnSpeakQuizArticle">🔊 朗讀</button>
+            </div>
+            <div class="qa-body bpmf" id="quizArticleBox"></div>
+          </div>
+
+          <div class="quiz-right-col">
+            <div class="quiz-questions" id="quizQuestionsBox"></div>
+            <div class="step1-warn bpmf" id="quizWarn" hidden></div>
+            <div class="quiz-submit-bar" id="quizSubmitBar">
+              <button type="button" class="btn-primary locked-btn bpmf" id="btnSubmitQuiz">
+                🔒 請先答完 3 題，才能交卷對答案
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="self-check-mini">
+          <div class="scm-title bpmf">✅ 今天我會了（勾一勾）：</div>
+          <div class="check-list" id="selfCheckList">
+            <label class="check-item bpmf"><input type="checkbox" data-chk="0" /> 我會先找線索猜內容</label>
+            <label class="check-item bpmf"><input type="checkbox" data-chk="1" /> 遇到卡關詞會用「圈拆看猜代驗」</label>
+            <label class="check-item bpmf"><input type="checkbox" data-chk="2" /> 我會用六何法整理重點</label>
+            <label class="check-item bpmf"><input type="checkbox" data-chk="3" /> 我會回文章找到證據句再答題</label>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button type="button" class="btn-secondary bpmf" id="btnBack6W">← 回去寫六何法</button>
+          <button type="button" class="btn-primary bpmf" id="btnNextPassage">挑戰下一篇文章 ➔</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 語音收音狀態提示條（收音時浮現於底部，讓學生清楚知道正在聽） -->
+  <div class="mic-toast bpmf" id="micToast" hidden>
+    <span class="mic-pulse"></span>
+    <span id="micToastText">正在聽你說話……說完會自動寫進去喔！</span>
+    <button type="button" class="mic-stop-btn" id="btnStopMic">說完了</button>
+  </div>
+
+  <!-- 彈窗 1：讀文章卡關怎麼辦？（覺察 → 分類 → 使用方法） -->
+  <div class="modal-backdrop" id="rescueModal" hidden role="dialog" aria-modal="true" aria-labelledby="rescueTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h3 id="rescueTitle" class="bpmf">🆘 讀文章卡關了，要怎麼辦？</h3>
+        <button type="button" class="modal-close" data-close="rescueModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="rescue-step">
+          <div class="rs-badge bpmf">第一步｜覺察</div>
+          <p class="rs-desc bpmf">先問自己：「我哪裡看不懂？」把看不懂的地方圈起來。</p>
+        </div>
+
+        <div class="rescue-step">
+          <div class="rs-badge bpmf">第二步｜分類（點你遇到的困難）</div>
+          <div class="cat-grid" id="rescueCatGrid">
+            <button type="button" class="cat-btn active" data-cat="word">
+              <strong class="bpmf">1. 字詞問題</strong>
+              <span class="bpmf">有一個詞不知道意思</span>
+            </button>
+            <button type="button" class="cat-btn" data-cat="sentence">
+              <strong class="bpmf">2. 句子問題</strong>
+              <span class="bpmf">字都認識，但整句看不懂</span>
+            </button>
+            <button type="button" class="cat-btn" data-cat="article">
+              <strong class="bpmf">3. 文章問題</strong>
+              <span class="bpmf">不知道前後關係</span>
+            </button>
+            <button type="button" class="cat-btn" data-cat="question">
+              <strong class="bpmf">4. 題目問題</strong>
+              <span class="bpmf">不知道題目要找什麼</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="rescue-step">
+          <div class="rs-badge bpmf">第三步｜使用方法</div>
+          <div class="method-display bpmf" id="rescueMethodDisplay"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：難詞六步驟「圈拆看猜代驗」 -->
+  <div class="modal-backdrop" id="vocabModal" hidden role="dialog" aria-modal="true" aria-labelledby="vocabTitle">
+    <div class="modal-card">
+      <div class="modal-head modal-head-vocab">
+        <h3 id="vocabTitle" class="bpmf">拆解卡關詞：「」</h3>
+        <button type="button" class="modal-close" data-close="vocabModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="six-steps-list" id="vocabStepsList"></div>
+        <div class="vocab-footer">
+          <button type="button" class="btn-secondary-sm" id="btnRevealAllVocab">全部展開</button>
+          <button type="button" class="btn-primary-sm bpmf" data-close="vocabModal">我懂了，繼續讀！</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2B：學生自圈「不會的字詞句」➔ 另做打算（AI 蘇格拉底引導 / 存進問老師清單） -->
+  <div class="modal-backdrop" id="circleModal" hidden role="dialog" aria-modal="true" aria-labelledby="circleModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head modal-head-circle">
+        <h3 id="circleModalTitle" class="bpmf">🖍️ 我把不懂的地方圈起來了！</h3>
+        <button type="button" class="modal-close" data-close="circleModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- 圈起來的目標字詞／句子 -->
+        <div class="circled-target-box">
+          <span class="ct-badge bpmf">📌 你圈起來的地方</span>
+          <div class="ct-text bpmf" id="circledTargetText"></div>
+          <div class="ct-context bpmf" id="circledContextBox"></div>
+        </div>
+
+        <!-- 步驟選擇：你要怎麼處理？（另做打算） -->
+        <div class="circle-plan-grid">
+          <button type="button" class="plan-btn active bpmf" id="btnPlanAI">
+            🤖 請 AI 小偵探帶我想（不直接給答案）
+          </button>
+          <button type="button" class="plan-btn bpmf" id="btnPlanTeacher">
+            🙋 先記下來，等一下問老師！
+          </button>
+        </div>
+
+        <!-- 面板 1：AI 蘇格拉底引導（絕不直接爆雷答案！） -->
+        <div class="circle-panel" id="circlePanelAI">
+          <div class="socratic-box" id="socraticQuestionsBox"></div>
+
+          <div class="ai-extra-row" id="aiExtraRow" hidden>
+            <button type="button" class="btn-secondary-sm bpmf" id="btnAskMoreHint">💡 再給我一個小線索（AI 引導）</button>
+            <div class="ai-live-hint bpmf" id="aiLiveHintBox" hidden></div>
+          </div>
+
+          <div class="guess-box">
+            <label for="circleGuessInput" class="bpmf">💬 看完前後文和小提示，你猜這句話（或這個詞）是什麼意思？</label>
+            <div class="voice-input-row">
+              <input type="text" id="circleGuessInput" class="bpmf" placeholder="按「🎤 說說看」講出你的想法..." />
+              <button type="button" class="btn-mic bpmf" id="btnCircleGuessMic">🎤 說說看</button>
+            </div>
+          </div>
+
+          <div class="circle-actions">
+            <button type="button" class="btn-secondary bpmf" id="btnStillAskTeacher">🙋 還是有點不懂，先放問老師清單</button>
+            <button type="button" class="btn-primary bpmf" id="btnMarkUnderstood">✅ 我想懂了！收進學習紀錄</button>
+          </div>
+        </div>
+
+        <!-- 面板 2：存進「問老師清單」 -->
+        <div class="circle-panel" id="circlePanelTeacher" hidden>
+          <p class="bpmf" style="margin:0 0 10px;font-size:1.06rem;">太棒了！發現自己不懂並記下來問老師，也是超厲害的學習方法！</p>
+          <label for="teacherNoteInput" class="bpmf" style="display:block;margin-bottom:6px;font-size:1.05rem;">你可以說一句想問老師的話（不寫也可以直接存）：</label>
+          <div class="voice-input-row">
+            <input type="text" id="teacherNoteInput" class="bpmf" placeholder="例如：我不知道為什麼牠要這樣做..." />
+            <button type="button" class="btn-mic bpmf" id="btnTeacherNoteMic">🎤 說說看</button>
+          </div>
+          <div class="circle-actions right-only">
+            <button type="button" class="btn-primary bpmf" id="btnSaveForTeacher">🙋 存進「問老師清單」，繼續讀文章！</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：教師學習歷程總覽與匯出後台 -->
+  <div class="modal-backdrop" id="portfolioModal" hidden role="dialog" aria-modal="true" aria-labelledby="portfolioTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-head modal-head-teacher">
+        <h3 id="portfolioTitle">📊 學生學習歷程紀錄後台（含語音輸入之預測與六何法內容）</h3>
+        <button type="button" class="modal-close" data-close="portfolioModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="pf-toolbar">
+          <div class="pf-filters">
+            <label for="pfStudentFilter">篩選學生：</label>
+            <select id="pfStudentFilter"></select>
+          </div>
+          <div class="pf-actions">
+            <button type="button" class="btn-primary-sm" id="btnExportCSV">📥 下載 Excel 報表 (.csv)</button>
+            <button type="button" class="btn-secondary-sm" id="btnExportJSON">💾 備份 JSON</button>
+            <label class="btn-secondary-sm file-import-lbl">
+              📂 合併平板 JSON
+              <input type="file" id="inputImportJSON" accept=".json" hidden />
+            </label>
+            <button type="button" class="btn-danger-sm" id="btnClearLogs">🗑️ 清空</button>
+          </div>
+        </div>
+
+        <div class="pf-table-wrap">
+          <table class="pf-table">
+            <thead>
+              <tr>
+                <th>學生</th>
+                <th>篇章</th>
+                <th>步驟一預測</th>
+                <th>六何法學生口說／填寫內容</th>
+                <th>查詞／卡關</th>
+                <th>測驗首答</th>
+                <th>正確率</th>
+                <th>更新時間</th>
+              </tr>
+            </thead>
+            <tbody id="pfTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="pf-timeline-box">
+          <h4>🕒 詳細操作歷程時間軸（最新 30 筆）</h4>
+          <ul class="pf-timeline" id="pfTimelineList"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 4：課堂投影大 QR Code（讓學生拿平板直接掃碼進入！） -->
+  <div class="modal-backdrop" id="qrModal" hidden role="dialog" aria-modal="true" aria-labelledby="qrTitle">
+    <div class="modal-card qr-modal-card">
+      <div class="modal-head modal-head-qr">
+        <h3 id="qrTitle" class="bpmf">📱 掃描 QR Code 進入「漢字小偵探」</h3>
+        <button type="button" class="modal-close" data-close="qrModal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body qr-modal-body">
+        <p class="qr-hint bpmf">請打開平板相機，對準下面的大方塊，點一下網址就能選自己的名字囉！</p>
+        <div class="qr-stage" id="qrStage"></div>
+        <div class="qr-url-row">
+          <input type="text" id="qrUrlInput" aria-label="平台網址" />
+          <button type="button" class="btn-secondary-sm" id="btnUpdateQR">更新</button>
+        </div>
+        <div class="qr-actions">
+          <button type="button" class="btn-secondary-sm" id="btnCopyQRUrl">📋 複製網址</button>
+          <button type="button" class="btn-primary-sm" id="btnDownloadQR">⬇️ 下載 QR Code 圖檔</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
