@@ -318,14 +318,20 @@
     pushStudentProfileToCloud(studentName, true);
   }
 
+  function currentProfileKey() {
+    if (!state.currentUser) return null;
+    return state.currentUser.isTeacher ? '教師測試紀錄' : state.currentUser.name;
+  }
+
   function savePortfolio(immediateCloud = false) {
     try {
       const serialized = JSON.stringify(state.portfolio);
       localStorage.setItem(STORAGE_KEY, serialized);
       idbSet(STORAGE_KEY, state.portfolio);
       saveSessionState();
-      if (state.currentUser && !state.currentUser.isTeacher) {
-        pushStudentProfileToCloud(state.currentUser.name, immediateCloud);
+      const key = currentProfileKey();
+      if (key) {
+        pushStudentProfileToCloud(key, immediateCloud);
       } else {
         flashSaveBadge('💾 已自動存檔 ✓');
       }
@@ -336,7 +342,7 @@
 
   // 關掉分頁或切換 App 前強制寫入並同步雲端！
   function flushAllSaves() {
-    if (state.currentUser && !state.currentUser.isTeacher) {
+    if (state.currentUser) {
       savePortfolio(true);
     }
   }
@@ -387,12 +393,14 @@
   }
 
   function ensureRecord(passageId) {
-    if (!state.currentUser || state.currentUser.isTeacher) {
-      if (!state._teacherTemp) state._teacherTemp = {};
-      if (!state._teacherTemp[passageId]) state._teacherTemp[passageId] = createEmptyRecord();
-      return state._teacherTemp[passageId];
+    const key = currentProfileKey();
+    if (!key) {
+      if (!state._anonTemp) state._anonTemp = {};
+      if (!state._anonTemp[passageId]) state._anonTemp[passageId] = createEmptyRecord();
+      return state._anonTemp[passageId];
     }
-    const prof = ensureStudentProfile(state.currentUser.name, state.currentUser.avatar);
+    const avatar = state.currentUser.isTeacher ? '👩‍🏫' : state.currentUser.avatar;
+    const prof = ensureStudentProfile(key, avatar);
     if (!prof.records[passageId]) {
       prof.records[passageId] = createEmptyRecord();
       savePortfolio();
@@ -414,19 +422,21 @@
     const p = currentPassage();
     const rec = ensureRecord(p.id);
     rec.lastActiveAt = nowTimeStr();
-    if (!state.currentUser || state.currentUser.isTeacher) return;
+    const key = currentProfileKey();
+    if (!key) return;
 
-    const prof = ensureStudentProfile(state.currentUser.name, state.currentUser.avatar);
+    const avatar = state.currentUser.isTeacher ? '👩‍🏫' : state.currentUser.avatar;
+    const prof = ensureStudentProfile(key, avatar);
     prof.timeline.unshift({
       time: nowTimeStr(),
-      student: state.currentUser.name,
+      student: key,
       passage: `${p.yearLabel} ${p.shortTitle}`,
       step: `步驟${state.step}`,
       action: actionText
     });
     if (prof.timeline.length > 200) prof.timeline.length = 200;
     savePortfolio();
-    syncCloudIfConfigured(state.currentUser.name, p, rec, actionText);
+    syncCloudIfConfigured(key, p, rec, actionText);
   }
 
   // DOM 參照
@@ -928,6 +938,11 @@
       saveSessionState();
       logEvent(restorePos ? `從上次進度繼續（步驟${state.step}）` : `選擇頭貼 ${userObj.avatar} 進入平台`);
       pullStudentFromCloud(userObj.name);
+    } else {
+      // 教師登入也同步記錄使用痕跡至雲端，方便跨載具實測！
+      ensureStudentProfile('教師測試紀錄', '👩‍🏫');
+      logEvent('👩‍🏫 登入教師端（測試跨載具雲端同步）');
+      pullStudentFromCloud('教師測試紀錄');
     }
     renderAll();
   }
@@ -2289,8 +2304,21 @@
     reader.readAsText(file);
     e.target.value = '';
   });
-  document.getElementById('btnClearLogs').addEventListener('click', () => {
-    if (confirm('確定要清空本機所有學習歷程紀錄嗎？')) {
+  document.getElementById('btnClearLogs').addEventListener('click', async () => {
+    const sel = pfStudentFilter.value || 'ALL';
+    if (sel !== 'ALL') {
+      if (!confirm(`確定要刪除「${sel}」在本機與雲端的紀錄嗎？（其他學生紀錄不會受影響）`)) return;
+      delete state.portfolio[sel];
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.portfolio)); } catch (e) {}
+      idbSet(STORAGE_KEY, state.portfolio);
+      try {
+        await fetch(`${getCloudApiUrl()}?pin=${encodeURIComponent(TEACHER_PIN)}&student=${encodeURIComponent(sel)}`, { method: 'DELETE' });
+      } catch (e) {}
+      renderPortfolioModal(false);
+      renderPassageSelect();
+      return;
+    }
+    if (confirm('確定要清空本機所有暫存紀錄嗎？（註：若只要清除單筆測試紀錄，請先在左側「篩選學生」選擇「教師測試紀錄」再按清空喔！）')) {
       state.portfolio = {};
       try {
         localStorage.removeItem(STORAGE_KEY);
@@ -2298,7 +2326,7 @@
       } catch (e) {}
       idbSet(STORAGE_KEY, {});
       idbSet(SESSION_KEY, null);
-      renderPortfolioModal();
+      renderPortfolioModal(false);
       renderResumeBanner();
       renderPassageSelect();
     }
