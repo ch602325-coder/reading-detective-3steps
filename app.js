@@ -15,8 +15,6 @@
   const TEACHER_PIN = '1234';
 
   function getCloudApiUrl() {
-    const custom = (localStorage.getItem(CLOUD_URL_KEY) || '').trim();
-    if (custom) return custom;
     if (window.location.hostname === 'reading-detective-115.netlify.app') {
       return '/api/portfolio';
     }
@@ -2417,22 +2415,13 @@
     setStep(state.step);
   }
 
-  document.getElementById('btnCloudSyncConfig').addEventListener('click', () => {
-    teacherDropdown.hidden = true;
-    const cur = localStorage.getItem(CLOUD_URL_KEY) || '';
-    const val = prompt(
-      '【選填】若想將多台平板的學習紀錄即時同步到 Google 試算表，請貼上您的 Google Apps Script 網頁應用程式網址（留空按確定即可關閉；未設定時本機仍會以 localStorage + IndexedDB 雙重自動永久保存）：',
-      cur
-    );
-    if (val === null) return;
-    if (val.trim()) {
-      localStorage.setItem(CLOUD_URL_KEY, val.trim());
-      alert('已啟用跨裝置雲端同步！學生每次作答都會自動傳一份到您的雲端試算表。');
-    } else {
-      localStorage.removeItem(CLOUD_URL_KEY);
-      alert('已關閉雲端同步，維持本機雙重自動保存。');
-    }
-  });
+  const btnCloudCfg = document.getElementById('btnCloudSyncConfig');
+  if (btnCloudCfg) {
+    btnCloudCfg.addEventListener('click', () => {
+      teacherDropdown.hidden = true;
+      alert('本平台已自動啟用雲端資料庫跨載具同步，不需要手動設定喔！');
+    });
+  }
 
   // 初始化時：先從雲端拉取學生完成摘要；若本機空白則從 IndexedDB 復原！
   applyFontSize();
