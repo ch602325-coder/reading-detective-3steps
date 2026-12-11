@@ -94,7 +94,7 @@
       </div>
 
       <div class="top-right">
-        <span class="save-badge" id="saveBadge" title="所有作答與學習歷程皆已自動保存於本機，關掉網頁重開依然保留">💾 已自動存檔</span>
+        <span class="save-badge" id="saveBadge" title="所有作答與學習歷程皆會自動同步到雲端資料庫並備份於本機">☁️ 雲端同步中</span>
 
         <button type="button" class="pill-user" id="btnSwitchUser" title="切換學生或教師">
           <span id="currentUserAvatar">👤</span>
@@ -508,8 +508,10 @@
           <div class="pf-filters">
             <label for="pfStudentFilter">篩選學生：</label>
             <select id="pfStudentFilter"></select>
+            <span id="pfCloudStatus" style="font-size:0.84rem;color:#0f766e;font-weight:800;margin-left:8px;">☁️ 雲端已連線</span>
           </div>
           <div class="pf-actions">
+            <button type="button" class="btn-primary-sm" id="btnSyncCloudNow">🔄 從雲端更新</button>
             <button type="button" class="btn-primary-sm" id="btnExportCSV">📥 下載 Excel 報表 (.csv)</button>
             <button type="button" class="btn-secondary-sm" id="btnExportJSON">💾 備份 JSON</button>
             <label class="btn-secondary-sm file-import-lbl">
@@ -570,6 +572,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="data.js"></script>
+  <script src="seed_data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

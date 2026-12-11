@@ -9,9 +9,19 @@
   const STORAGE_KEY = 'yc_reading_detective_portfolio_v2';
   const SESSION_KEY = 'yc_reading_detective_session_v1';
   const CLOUD_URL_KEY = 'yc_cloud_sync_url';
+  const DEFAULT_CLOUD_API = 'https://reading-detective-115.netlify.app/api/portfolio';
   const IDB_NAME = 'yc_reading_detective_idb';
   const IDB_STORE = 'kv';
   const TEACHER_PIN = '1234';
+
+  function getCloudApiUrl() {
+    const custom = (localStorage.getItem(CLOUD_URL_KEY) || '').trim();
+    if (custom) return custom;
+    if (window.location.hostname === 'reading-detective-115.netlify.app') {
+      return '/api/portfolio';
+    }
+    return DEFAULT_CLOUD_API;
+  }
 
   const state = {
     currentUser: null, // { id, name, avatar, isTeacher }
@@ -86,14 +96,88 @@
     });
   }
 
+  function mergeRecordLocal(existing, incoming) {
+    if (!existing) return incoming;
+    if (!incoming) return existing;
+    const keepQuizFromExisting = Boolean(existing.quizSubmitted) && !incoming.quizSubmitted;
+    const mergedSixW = Object.assign({}, existing.sixWInputs || {});
+    Object.entries(incoming.sixWInputs || {}).forEach(([k, v]) => {
+      if (typeof v === 'string' && v.trim()) mergedSixW[k] = v.trim();
+    });
+    const circledMap = new Map();
+    (existing.circledItems || []).forEach((it) => circledMap.set(`${it.sentence}__${it.text}`, it));
+    (incoming.circledItems || []).forEach((it) => circledMap.set(`${it.sentence}__${it.text}`, it));
+    const vocabMap = new Map();
+    (existing.vocabOpened || []).forEach((v) => vocabMap.set(v.word, { word: v.word, maxStep: v.maxStep || 1 }));
+    (incoming.vocabOpened || []).forEach((v) => {
+      const prev = vocabMap.get(v.word);
+      vocabMap.set(v.word, { word: v.word, maxStep: Math.max(prev ? prev.maxStep : 0, v.maxStep || 1) });
+    });
+    const uniq = (a = [], b = []) => Array.from(new Set([...a, ...b]));
+    const newerTime = String(incoming.lastActiveAt || '') >= String(existing.lastActiveAt || '')
+      ? (incoming.lastActiveAt || existing.lastActiveAt)
+      : (existing.lastActiveAt || incoming.lastActiveAt);
+
+    return {
+      enteredAt: existing.enteredAt || incoming.enteredAt || newerTime,
+      lastActiveAt: newerTime,
+      predictWho: (incoming.predictWho || '').trim() || existing.predictWho || '',
+      predictWhat: (incoming.predictWhat || '').trim() || existing.predictWhat || '',
+      predictReview: incoming.predictReview || existing.predictReview || '',
+      sixWInputs: mergedSixW,
+      sixWChecked: Boolean(existing.sixWChecked || incoming.sixWChecked),
+      sixWRevealed: uniq(existing.sixWRevealed, incoming.sixWRevealed),
+      circledItems: Array.from(circledMap.values()),
+      vocabOpened: Array.from(vocabMap.values()),
+      logicClicked: uniq(existing.logicClicked, incoming.logicClicked),
+      pronounClicked: uniq(existing.pronounClicked, incoming.pronounClicked),
+      rescueOpened: (incoming.rescueOpened || []).length >= (existing.rescueOpened || []).length
+        ? (incoming.rescueOpened || []) : (existing.rescueOpened || []),
+      ttsCount: Math.max(existing.ttsCount || 0, incoming.ttsCount || 0),
+      voiceInputCount: Math.max(existing.voiceInputCount || 0, incoming.voiceInputCount || 0),
+      pauseChecked: uniq(existing.pauseChecked, incoming.pauseChecked),
+      evidenceBeforeAns: uniq(existing.evidenceBeforeAns, incoming.evidenceBeforeAns),
+      quizDraft: keepQuizFromExisting ? (existing.quizDraft || {}) : Object.assign({}, existing.quizDraft || {}, incoming.quizDraft || {}),
+      quizSubmitted: Boolean(existing.quizSubmitted || incoming.quizSubmitted),
+      quizFirstTry: (Object.keys(existing.quizFirstTry || {}).length > 0 && keepQuizFromExisting)
+        ? existing.quizFirstTry : Object.assign({}, incoming.quizFirstTry || {}, existing.quizFirstTry || {}),
+      quizLatest: keepQuizFromExisting ? (existing.quizLatest || {}) : Object.assign({}, existing.quizLatest || {}, incoming.quizLatest || {}),
+      selfChecks: (incoming.selfChecks || [false, false, false, false]).map((v, i) => Boolean(v || (existing.selfChecks && existing.selfChecks[i])))
+    };
+  }
+
+  function mergeProfileLocal(existing, incoming) {
+    const base = existing || { avatar: '🧑‍🎓', records: {}, timeline: [] };
+    const inc = incoming || { avatar: base.avatar, records: {}, timeline: [] };
+    const records = Object.assign({}, base.records || {});
+    Object.entries(inc.records || {}).forEach(([pid, rec]) => {
+      records[pid] = mergeRecordLocal(records[pid], rec);
+    });
+    const tlMap = new Map();
+    [...(base.timeline || []), ...(inc.timeline || [])].forEach((ev) => {
+      if (!ev) return;
+      tlMap.set(`${ev.time}|${ev.student}|${ev.passage}|${ev.action}`, ev);
+    });
+    const timeline = Array.from(tlMap.values())
+      .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))
+      .slice(0, 250);
+    return { avatar: inc.avatar || base.avatar || '🧑‍🎓', records, timeline };
+  }
+
   function loadPortfolio() {
+    let localData = {};
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('yc_reading_detective_portfolio_v1');
-      if (raw) return JSON.parse(raw);
+      if (raw) localData = JSON.parse(raw);
     } catch (e) {
       console.warn('讀取學習歷程失敗', e);
     }
-    return {};
+    // 自動合併 2026/12/11 基準課堂紀錄（確保永遠不遺失歷史紀錄）
+    const seed = window.SEED_PORTFOLIO || {};
+    Object.entries(seed).forEach(([stuName, prof]) => {
+      localData[stuName] = mergeProfileLocal(prof, localData[stuName]);
+    });
+    return localData;
   }
 
   function loadLastSession() {
@@ -105,7 +189,7 @@
   }
 
   let saveFlashTimer = null;
-  function flashSaveBadge(msg = '💾 已自動存檔') {
+  function flashSaveBadge(msg = '☁️ 已同步雲端') {
     const el = document.getElementById('saveBadge');
     if (!el) return;
     el.textContent = msg;
@@ -113,8 +197,8 @@
     clearTimeout(saveFlashTimer);
     saveFlashTimer = setTimeout(() => {
       el.classList.remove('saved-flash');
-      el.textContent = '💾 已自動存檔';
-    }, 1600);
+      el.textContent = msg.includes('本機') ? '💾 已存本機' : '☁️ 雲端同步中';
+    }, 1800);
   }
 
   function saveSessionState() {
@@ -135,42 +219,127 @@
     } catch (e) {}
   }
 
-  function syncCloudIfConfigured(studentName, passageObj, rec, actionText) {
-    const url = (localStorage.getItem(CLOUD_URL_KEY) || '').trim();
-    if (!url || !studentName) return;
-    try {
-      fetch(url, {
+  let cloudPushTimer = null;
+  function pushStudentProfileToCloud(studentName, immediate = false) {
+    if (!studentName || !state.portfolio[studentName]) return;
+    const doPush = () => {
+      const apiUrl = getCloudApiUrl();
+      if (!apiUrl) return;
+      const payload = JSON.stringify({
+        student: studentName,
+        profile: state.portfolio[studentName]
+      });
+      fetch(apiUrl, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          timestamp: nowTimeStr(),
-          student: studentName,
-          passageId: passageObj.id,
-          passageName: `${passageObj.yearLabel}_${passageObj.shortTitle}`,
-          action: actionText || 'update',
-          record: rec
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: immediate
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.ok && data.profile) {
+            state.portfolio[studentName] = mergeProfileLocal(state.portfolio[studentName], data.profile);
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.portfolio)); } catch (e) {}
+            flashSaveBadge('☁️ 已同步雲端 ✓');
+          } else {
+            flashSaveBadge('💾 已存本機');
+          }
         })
-      }).catch(() => {});
+        .catch(() => {
+          flashSaveBadge('💾 已存本機');
+        });
+    };
+
+    clearTimeout(cloudPushTimer);
+    if (immediate) {
+      doPush();
+    } else {
+      cloudPushTimer = setTimeout(doPush, 750);
+    }
+  }
+
+  async function pullCloudSummary() {
+    try {
+      const res = await fetch(getCloudApiUrl());
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && data.summary) {
+        window._cloudSummary = data.summary;
+        renderLoginPicker();
+      }
     } catch (e) {}
   }
 
-  function savePortfolio() {
+  async function pullStudentFromCloud(studentName) {
+    if (!studentName) return;
+    try {
+      const res = await fetch(`${getCloudApiUrl()}?student=${encodeURIComponent(studentName)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && data.profile) {
+        state.portfolio[studentName] = mergeProfileLocal(state.portfolio[studentName], data.profile);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.portfolio));
+          idbSet(STORAGE_KEY, state.portfolio);
+        } catch (e) {}
+        if (state.currentUser && state.currentUser.name === studentName) {
+          currentUserAvatar.textContent = state.portfolio[studentName].avatar || state.currentUser.avatar;
+          renderAll();
+        }
+        flashSaveBadge('☁️ 已同步雲端 ✓');
+      }
+    } catch (e) {}
+  }
+
+  async function pullAllFromCloudForTeacher() {
+    const statusEl = document.getElementById('pfCloudStatus');
+    if (statusEl) statusEl.textContent = '☁️ 正在從雲端同步各平板最新紀錄…';
+    try {
+      const res = await fetch(`${getCloudApiUrl()}?pin=${encodeURIComponent(TEACHER_PIN)}`);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data && data.ok && data.portfolio) {
+        Object.entries(data.portfolio).forEach(([stuName, prof]) => {
+          state.portfolio[stuName] = mergeProfileLocal(state.portfolio[stuName], prof);
+        });
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.portfolio));
+          idbSet(STORAGE_KEY, state.portfolio);
+        } catch (e) {}
+        if (statusEl) statusEl.textContent = `☁️ 雲端同步成功（${nowTimeStr().slice(11)}）`;
+        renderPortfolioModal(false);
+        return true;
+      }
+    } catch (e) {
+      if (statusEl) statusEl.textContent = '⚠️ 目前顯示本機與 12/11 基準紀錄（雲端連線中）';
+    }
+    return false;
+  }
+
+  function syncCloudIfConfigured(studentName) {
+    pushStudentProfileToCloud(studentName, true);
+  }
+
+  function savePortfolio(immediateCloud = false) {
     try {
       const serialized = JSON.stringify(state.portfolio);
       localStorage.setItem(STORAGE_KEY, serialized);
       idbSet(STORAGE_KEY, state.portfolio);
       saveSessionState();
-      flashSaveBadge('💾 已自動存檔 ✓');
+      if (state.currentUser && !state.currentUser.isTeacher) {
+        pushStudentProfileToCloud(state.currentUser.name, immediateCloud);
+      } else {
+        flashSaveBadge('💾 已自動存檔 ✓');
+      }
     } catch (e) {
       console.warn('儲存學習歷程失敗', e);
     }
   }
 
-  // 關掉分頁或切換 App 前強制寫入，確保零遺失！
+  // 關掉分頁或切換 App 前強制寫入並同步雲端！
   function flushAllSaves() {
     if (state.currentUser && !state.currentUser.isTeacher) {
-      savePortfolio();
+      savePortfolio(true);
     }
   }
   window.addEventListener('pagehide', flushAllSaves);
@@ -678,13 +847,15 @@
     studentPickerGrid.innerHTML = '';
     students.forEach((stu) => {
       const prof = state.portfolio[stu.name];
-      const shownAvatar = (prof && prof.avatar) ? prof.avatar : stu.avatar;
-      const completedCount = prof
+      const cloudSum = window._cloudSummary && window._cloudSummary[stu.name];
+      const shownAvatar = (prof && prof.avatar) ? prof.avatar : (cloudSum ? cloudSum.avatar : stu.avatar);
+      const localDone = prof
         ? Object.keys(prof.records || {}).filter((pid) => {
             const r = prof.records[pid];
-            return r && Object.keys(r.quizLatest || {}).length >= 3;
+            return r && (r.quizSubmitted || Object.keys(r.quizLatest || {}).length >= 3);
           }).length
         : 0;
+      const completedCount = Math.max(localDone, cloudSum ? cloudSum.completedCount : 0);
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -758,6 +929,7 @@
       if (state.step > 1 && !isStep1Complete()) state.step = 1;
       saveSessionState();
       logEvent(restorePos ? `從上次進度繼續（步驟${state.step}）` : `選擇頭貼 ${userObj.avatar} 進入平台`);
+      pullStudentFromCloud(userObj.name);
     }
     renderAll();
   }
@@ -1904,7 +2076,7 @@
   // =========================================================================
   // 教師學習歷程後台（含語音填寫之六何法內容與 CSV 匯出）
   // =========================================================================
-  function renderPortfolioModal() {
+  function renderPortfolioModal(autoPull = true) {
     const names = Object.keys(state.portfolio);
     const prevSel = pfStudentFilter.value || 'ALL';
     pfStudentFilter.innerHTML = `<option value="ALL">全部學生（${names.length} 人）</option>`;
@@ -1916,6 +2088,7 @@
     });
     if (names.includes(prevSel)) pfStudentFilter.value = prevSel;
     renderPortfolioTable();
+    if (autoPull) pullAllFromCloudForTeacher();
   }
 
   function renderPortfolioTable() {
@@ -2069,8 +2242,11 @@
   });
   document.getElementById('btnOpenPortfolio').addEventListener('click', () => {
     teacherDropdown.hidden = true;
-    renderPortfolioModal();
+    renderPortfolioModal(true);
     openModal(portfolioModal);
+  });
+  document.getElementById('btnSyncCloudNow').addEventListener('click', () => {
+    pullAllFromCloudForTeacher();
   });
   btnShowDemoGuide.addEventListener('click', () => {
     teacherDropdown.hidden = true;
@@ -2258,11 +2434,12 @@
     }
   });
 
-  // 初始化時：若 localStorage 被清掉，自動從 IndexedDB 備份復原！
+  // 初始化時：先從雲端拉取學生完成摘要；若本機空白則從 IndexedDB 復原！
   applyFontSize();
   renderRescueMethod('word');
   showLoginNameStep();
   renderAll();
+  pullCloudSummary();
 
   if (Object.keys(state.portfolio).length === 0) {
     idbGet(STORAGE_KEY).then((backup) => {
